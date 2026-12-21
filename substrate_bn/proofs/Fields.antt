@@ -1,0 +1,44 @@
+-- Copyright 2026 The substrate-bn-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Inverses. That p and r are primes is proved in `field/specs/Lemmas/Primes.antt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Fields ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌<◌
+use Rattle.substrate_bn.crate.needs as needs
+from Rattle.field.specs use IsPrime
+from Rattle.field.specs.Lemmas.Primes use prime-bn254-n, prime-bn254-p
+from Rattle.substrate_bn.specs use p, r
+from native.Bool use eqb, eqb-eq-false_iff
+from native.Nat use mod-eq_of_lt
+from std.Bool use false
+from std.Logic use ◌≢◌
+from std.Option use some, some-injective
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+-- f is the modulus m as the code holds it, e and i are the number and its inverse there, and k is that as a number.
+inverted : (m f n e i k : ℕ) → IsPrime m → f ≡ m → n < m → n ≢ 0 → e ≡ n % f
+    → (IsPrime f → e ≢ 0 → e * i % f ≡ 1) → k ≡ i → n * k % m ≡ 1
+inverted m f n e i k prime same small some_n of_e inverse of_k =
+    let whole : e ≡ n = of_e ∙ ap (λ it. n % it) same ∙ mod-eq_of_lt small in
+    ap₂ (λ s t. s * t % m) (sym whole) of_k ∙ ap (λ it. e * i % it) (sym same)
+    ∙ inverse (subst IsPrime (sym same) prime) (λ none. some_n (sym whole ∙ none))
+
+pub fields-impl-Fr-inverse-returns-clause-some {𝓁} : needs.fields-impl-Fr-inverse-returns-clause-some-goal {𝓁}
+fields-impl-Fr-inverse-returns-clause-some known it is =
+    let n = known.fields_of-self.n in
+    let f = known.new-f.result in
+    let some_n : n ≢ 0 = (eqb-eq-false_iff n 0).0 (sym known.is_zero.ensures.value ∙ grind_qf only (known.if-is_zero.is)) in
+    ap₂ (λ s t. s * t % r) known.fields_of-self.is (sym (some-injective _ _ is))
+    ∙ inverted r f n _ _ known.number.result prime-bn254-n known.new-f.ensures.value known.invariant_of-self.below some_n
+        known.element.ensures.value known.invert.ensures.inverse known.number.ensures.value
+
+pub fields-impl-Fq-inverse-returns-clause-some {𝓁} : needs.fields-impl-Fq-inverse-returns-clause-some-goal {𝓁}
+fields-impl-Fq-inverse-returns-clause-some known it is =
+    let n = known.fields_of-self.n in
+    let f = known.new-f.result in
+    let some_n : n ≢ 0 = (eqb-eq-false_iff n 0).0 (sym known.is_zero.ensures.value ∙ grind_qf only (known.if-is_zero.is)) in
+    ap₂ (λ s t. s * t % p) known.fields_of-self.is (sym (some-injective _ _ is))
+    ∙ inverted p f n _ _ known.number.result prime-bn254-p known.new-f.ensures.value known.invariant_of-self.below some_n
+        known.element.ensures.value known.invert.ensures.inverse known.number.ensures.value

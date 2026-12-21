@@ -1,0 +1,54 @@
+// Copyright 2026 The substrate-bn-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A commitment to two numbers, as in Pedersen's scheme: a G + b H for two points G and H.
+
+#![targets("x86_64-linux")]
+
+use substrate_bn::{AffineG1, Fq, Fr, G1};
+use word::U256;
+
+ghost { from Rattle.substrate_bn.specs use curve };
+ghost { from Rattle.weierstrass.specs use add, multiple };
+
+/// a times one point plus b times another
+#[total]
+pub fn commit(a: Fr, g: G1, b: Fr, h: G1) -> G1
+    ensures { result ≡ add curve (multiple curve 256 a g) (multiple curve 256 b h) }
+{
+    g * a + h * b
+}
+
+#[unconfined]
+fn show(name: &str, point: G1) {
+    match AffineG1::from_jacobian(point) {
+        Some(p) => {
+            let mut bytes = [0; 32];
+            p.x().to_big_endian(&mut bytes).unwrap();
+            println!("{}: x = {:?}", name, bytes);
+        }
+        None => println!("{}: infinity", name),
+    }
+}
+
+#[unconfined]
+fn main() {
+    let two = Fr::one() + Fr::one();
+    let g = G1::one();
+    assert!(g + g == g * two);
+    assert!((g - g).is_zero());
+    assert!(g * (two - two) == G1::zero());
+
+    // (1, 2) is on the curve, and (1, 1) isn't.
+    assert!(AffineG1::new(Fq::one(), Fq::one() + Fq::one()).is_ok());
+    assert!(AffineG1::new(Fq::one(), Fq::one()).is_err());
+
+    // Bytes are read modulo r for a multiplier, and have to be below p for a coordinate.
+    assert!(Fr::from_slice(&[255; 32]).is_ok());
+    assert!(Fq::from_slice(&[255; 32]).is_err());
+
+    let h = g * Fr::new_mul_factor(U256::from_u64(20261221));
+    let c = commit(two, g, Fr::from_slice(&[7; 32]).unwrap(), h);
+    show("commitment", c);
+    show("nothing", commit(Fr::zero(), g, Fr::zero(), h));
+}

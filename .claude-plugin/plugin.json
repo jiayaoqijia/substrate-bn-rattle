@@ -1,0 +1,12 @@
+{
+  "name": "substrate-bn-rattle",
+  "version": "0.1.0",
+  "description": "Use substrate-bn-rattle, proved arithmetic on BN254's first group for Rattle: adding points and multiplying them by numbers, as EIP-196 has it.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/substrate-bn-rattle",
+  "repository": "https://github.com/jiayaoqijia/substrate-bn-rattle"
+}

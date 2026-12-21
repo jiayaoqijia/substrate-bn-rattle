@@ -1,0 +1,15 @@
+{
+  "name": "substrate-bn-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use substrate-bn-rattle, proved arithmetic on BN254's first group for Rattle: adding points and multiplying them by numbers, as EIP-196 has it.",
+  "plugins": [
+    {
+      "name": "substrate-bn-rattle",
+      "source": "./",
+      "description": "Use substrate-bn-rattle, proved arithmetic on BN254's first group for Rattle: adding points and multiplying them by numbers, as EIP-196 has it."
+    }
+  ]
+}

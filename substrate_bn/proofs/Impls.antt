@@ -1,0 +1,85 @@
+-- Copyright 2026 The substrate-bn-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `==` is equality, for numbers and for points.
+
+from Prim.Native.Nat use ℕ
+use Rattle.core.specs.Traits.Cmp as cmp
+from Rattle.substrate_bn.specs use is_same, same_point
+from Rattle.weierstrass.specs use Point, affine, infinity
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Path use ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+partial_numbers : cmp.IsPartialEquivalence is_same
+partial_numbers = record {
+  symm = λ x y. grind;
+  trans = λ x y z first second. grind only (first, second);
+}
+
+numbers : cmp.IsEquivalence is_same
+numbers = record {
+  refl = λ x. grind;
+  symm = λ x y. grind;
+  congr = λ x y z first. grind only (first);
+}
+
+pub fields-impl-PartialEq-for-Fr-laws : cmp.IsPartialEquivalence is_same
+fields-impl-PartialEq-for-Fr-laws = partial_numbers
+
+pub fields-impl-Eq-for-Fr-laws : cmp.IsEquivalence is_same
+fields-impl-Eq-for-Fr-laws = numbers
+
+pub fields-impl-PartialEq-for-Fq-laws : cmp.IsPartialEquivalence is_same
+fields-impl-PartialEq-for-Fq-laws = partial_numbers
+
+pub fields-impl-Eq-for-Fq-laws : cmp.IsEquivalence is_same
+fields-impl-Eq-for-Fq-laws = numbers
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false is = grind only (is)
+both false _ is = grind only (is)
+
+pub same-is : (P Q : Point) → same_point P Q ≡ true → P ≡ Q
+same-is infinity infinity _ = refl
+same-is infinity (affine _ _) is = grind only (is)
+same-is (affine _ _) infinity is = grind only (is)
+same-is (affine a b) (affine c d) is =
+    let parts = both (eqb a c) (eqb b d) is in
+    ap₂ affine ((eqb-eq-true_iff a c).0 parts.0) ((eqb-eq-true_iff b d).0 parts.1)
+
+same-refl : (P : Point) → same_point P P ≡ true
+same-refl infinity = refl
+same-refl (affine a b) = grind
+
+same-symm : (P Q : Point) → same_point P Q ≡ same_point Q P
+same-symm infinity infinity = refl
+same-symm infinity (affine _ _) = refl
+same-symm (affine _ _) infinity = refl
+same-symm (affine a b) (affine c d) = grind
+
+partial_points : cmp.IsPartialEquivalence same_point
+partial_points = record {
+  symm = same-symm;
+  trans = λ P Q S first second. subst (λ it. same_point it S ≡ true) (sym (same-is P Q first)) second;
+}
+
+points : cmp.IsEquivalence same_point
+points = record {
+  refl = same-refl;
+  symm = same-symm;
+  congr = λ P Q S first. subst (λ it. same_point P S ≡ same_point it S) (same-is P Q first) refl;
+}
+
+pub groups-impl-PartialEq-for-AffineG1-laws : cmp.IsPartialEquivalence same_point
+groups-impl-PartialEq-for-AffineG1-laws = partial_points
+
+pub groups-impl-Eq-for-AffineG1-laws : cmp.IsEquivalence same_point
+groups-impl-Eq-for-AffineG1-laws = points
+
+pub groups-impl-PartialEq-for-G1-laws : cmp.IsPartialEquivalence same_point
+groups-impl-PartialEq-for-G1-laws = partial_points
+
+pub groups-impl-Eq-for-G1-laws : cmp.IsEquivalence same_point
+groups-impl-Eq-for-G1-laws = points

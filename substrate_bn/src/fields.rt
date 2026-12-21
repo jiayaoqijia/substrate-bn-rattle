@@ -1,0 +1,317 @@
+// Copyright 2026 The substrate-bn-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `Fr`, the numbers that points are multiplied by, and `Fq`, the coordinates of points
+
+use crate::{P, R};
+use core::ops::{Add, Mul, Neg, Sub};
+use field::Field;
+use std::marker::Model;
+use word::U256;
+
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
+
+/// Why bytes or a number can't be read
+#[derive(Clone, Copy)]
+pub enum FieldError {
+    InvalidSliceLength,
+    NotMember,
+}
+
+/// A number modulo r, which is how many points the first group has. A contract sees the number, which is below r.
+#[derive(Clone, Copy)]
+pub struct Fr {
+    n: U256,
+    ghost below: { n < specs.r },
+}
+
+impl Model for Fr {
+    ghost Value = { ℕ };
+    ghost Fr = { λ n. n };
+}
+
+impl Fr {
+    pub fn zero() -> Fr
+        ensures { result ≡ 0 }
+    {
+        Fr { n: U256::from_u64(0) }
+    }
+
+    pub fn one() -> Fr
+        ensures { result ≡ 1 }
+    {
+        Fr { n: U256::from_u64(1) }
+    }
+
+    pub fn is_zero(&self) -> bool
+        ensures { result ≡ eqb self.now 0 }
+    {
+        self.n.is_zero()
+    }
+
+    /// The number modulo r, if it is below r
+    pub fn new(val: U256) -> Option<Fr>
+        ensures { result ≡ cond (ltb val specs.r) (Some val) None }
+    {
+        if val.is_below(R) { Some(Fr { n: val }) } else { None }
+    }
+
+    /// What a number is modulo r
+    pub fn new_mul_factor(val: U256) -> Fr
+        ensures { result ≡ val % specs.r }
+    {
+        Fr { n: val.rem(R) }
+    }
+
+    /// What the number that 32 bytes spell, the highest first, is modulo r
+    pub fn from_slice(slice: &[u8]) -> Result<Fr, FieldError>
+        ensures ok {
+            (it : _) → result ≡ Ok it → (length slice.now ≡ 32) × (it ≡ of_big_endian slice.now % specs.r)
+        }
+        ensures err { (error : _) → result ≡ Err error → length slice.now ≢ 32 }
+    {
+        if slice.len() != 32 {
+            return Err(FieldError::InvalidSliceLength);
+        }
+        Ok(Fr::new_mul_factor(U256::read(slice, 0)))
+    }
+
+    pub fn into_u256(self) -> U256
+        ensures { result ≡ self }
+        ensures below { self < specs.r }
+    {
+        self.n
+    }
+
+    /// Writes the number, the highest byte first. The slice has to have 32 bytes, and is left alone if it hasn't.
+    pub fn to_big_endian(&self, slice: &mut [u8]) -> Result<(), FieldError>
+        ensures ok { (it : _) → result ≡ Ok it → (length slice.old ≡ 32) × (slice.new ≡ big_endian 32 self.now) }
+        ensures err { (error : _) → result ≡ Err error → (length slice.old ≢ 32) × (slice.new ≡ slice.old) }
+    {
+        if slice.len() != 32 {
+            return Err(FieldError::InvalidSliceLength);
+        }
+        self.n.write(slice, 0);
+        Ok(())
+    }
+
+    /// The number whose product with this one is 1, unless this one is 0
+    pub fn inverse(&self) -> Option<Fr>
+        ensures some { (it : _) → result ≡ Some it → self.now * it % specs.r ≡ 1 }
+        ensures none { result ≡ None → self.now ≡ 0 }
+    {
+        if self.n.is_zero() {
+            return None;
+        }
+        let f = Field::new(R);
+        f.bounded();
+        Some(Fr { n: f.number(f.invert(f.element(self.n))) })
+    }
+}
+
+impl Add for Fr {
+    type Output = Fr;
+
+    ghost gives = { λ a b result. result ≡ (a + b) % specs.r };
+
+    fn add(self, other: Fr) -> Fr {
+        Fr { n: self.n.add_mod(other.n, R) }
+    }
+}
+
+impl Sub for Fr {
+    type Output = Fr;
+
+    ghost gives = { λ a b result. result ≡ (a + (specs.r - b)) % specs.r };
+
+    fn sub(self, other: Fr) -> Fr {
+        Fr { n: self.n.add_mod(U256::sub(R, other.n), R) }
+    }
+}
+
+impl Neg for Fr {
+    type Output = Fr;
+
+    ghost gives = { λ a result. result ≡ (specs.r - a) % specs.r };
+
+    fn neg(self) -> Fr {
+        Fr { n: U256::sub(R, self.n).rem(R) }
+    }
+}
+
+impl Mul for Fr {
+    type Output = Fr;
+
+    ghost gives = { λ a b result. result ≡ a * b % specs.r };
+
+    fn mul(self, other: Fr) -> Fr {
+        Fr { n: self.n.mul_mod(other.n, R) }
+    }
+}
+
+impl PartialEq for Fr {
+    ghost eq = { specs.is_same };
+
+    #[inline]
+    fn eq(&self, other: &Fr) -> bool {
+        self.n.is(&other.n)
+    }
+}
+
+impl Eq for Fr {}
+
+/// A number modulo p, such as a coordinate of a point. A contract sees the number, which is below p.
+#[derive(Clone, Copy)]
+pub struct Fq {
+    n: U256,
+    ghost below: { n < specs.p },
+}
+
+impl Model for Fq {
+    ghost Value = { ℕ };
+    ghost Fq = { λ n. n };
+}
+
+impl Fq {
+    pub fn zero() -> Fq
+        ensures { result ≡ 0 }
+    {
+        Fq { n: U256::from_u64(0) }
+    }
+
+    pub fn one() -> Fq
+        ensures { result ≡ 1 }
+    {
+        Fq { n: U256::from_u64(1) }
+    }
+
+    pub fn is_zero(&self) -> bool
+        ensures { result ≡ eqb self.now 0 }
+    {
+        self.n.is_zero()
+    }
+
+    pub fn modulus() -> U256
+        ensures { result ≡ specs.p }
+    {
+        P
+    }
+
+    /// What a number is modulo p
+    pub(crate) fn reduced(n: U256) -> Fq
+        ensures { result ≡ n % specs.p }
+    {
+        Fq { n: n.rem(P) }
+    }
+
+    /// The number, if it is below p
+    pub fn from_u256(u256: U256) -> Result<Fq, FieldError>
+        ensures ok { (it : _) → result ≡ Ok it → (it ≡ u256) × (u256 < specs.p) }
+        ensures err { (error : _) → result ≡ Err error → (error ≡ types.NotMember) × (specs.p ≤ u256) }
+    {
+        if u256.is_below(P) { Ok(Fq { n: u256 }) } else { Err(FieldError::NotMember) }
+    }
+
+    /// The number that 32 bytes spell, the highest first, if it is below p
+    pub fn from_slice(slice: &[u8]) -> Result<Fq, FieldError>
+        ensures ok {
+            (it : _) → result ≡ Ok it
+              → (length slice.now ≡ 32) × (it ≡ of_big_endian slice.now) × (of_big_endian slice.now < specs.p)
+        }
+        ensures length {
+            (error : _) → result ≡ Err error → length slice.now ≢ 32 → error ≡ types.InvalidSliceLength
+        }
+        ensures large {
+            (error : _) → result ≡ Err error → length slice.now ≡ 32
+              → (error ≡ types.NotMember) × (specs.p ≤ of_big_endian slice.now)
+        }
+    {
+        if slice.len() != 32 {
+            return Err(FieldError::InvalidSliceLength);
+        }
+        Fq::from_u256(U256::read(slice, 0))
+    }
+
+    pub fn into_u256(self) -> U256
+        ensures { result ≡ self }
+        ensures below { self < specs.p }
+    {
+        self.n
+    }
+
+    /// Writes the number, the highest byte first. The slice has to have 32 bytes, and is left alone if it hasn't.
+    pub fn to_big_endian(&self, slice: &mut [u8]) -> Result<(), FieldError>
+        ensures ok { (it : _) → result ≡ Ok it → (length slice.old ≡ 32) × (slice.new ≡ big_endian 32 self.now) }
+        ensures err { (error : _) → result ≡ Err error → (length slice.old ≢ 32) × (slice.new ≡ slice.old) }
+    {
+        if slice.len() != 32 {
+            return Err(FieldError::InvalidSliceLength);
+        }
+        self.n.write(slice, 0);
+        Ok(())
+    }
+
+    /// The number whose product with this one is 1, unless this one is 0
+    pub fn inverse(&self) -> Option<Fq>
+        ensures some { (it : _) → result ≡ Some it → self.now * it % specs.p ≡ 1 }
+        ensures none { result ≡ None → self.now ≡ 0 }
+    {
+        if self.n.is_zero() {
+            return None;
+        }
+        let f = Field::new(P);
+        f.bounded();
+        Some(Fq { n: f.number(f.invert(f.element(self.n))) })
+    }
+}
+
+impl Add for Fq {
+    type Output = Fq;
+
+    ghost gives = { λ a b result. result ≡ (a + b) % specs.p };
+
+    fn add(self, other: Fq) -> Fq {
+        Fq { n: self.n.add_mod(other.n, P) }
+    }
+}
+
+impl Sub for Fq {
+    type Output = Fq;
+
+    ghost gives = { λ a b result. result ≡ (a + (specs.p - b)) % specs.p };
+
+    fn sub(self, other: Fq) -> Fq {
+        Fq { n: self.n.add_mod(U256::sub(P, other.n), P) }
+    }
+}
+
+impl Neg for Fq {
+    type Output = Fq;
+
+    ghost gives = { λ a result. result ≡ (specs.p - a) % specs.p };
+
+    fn neg(self) -> Fq {
+        Fq { n: U256::sub(P, self.n).rem(P) }
+    }
+}
+
+impl Mul for Fq {
+    type Output = Fq;
+
+    ghost gives = { λ a b result. result ≡ a * b % specs.p };
+
+    fn mul(self, other: Fq) -> Fq {
+        Fq { n: self.n.mul_mod(other.n, P) }
+    }
+}
+
+impl PartialEq for Fq {
+    ghost eq = { specs.is_same };
+
+    #[inline]
+    fn eq(&self, other: &Fq) -> bool {
+        self.n.is(&other.n)
+    }
+}
+
+impl Eq for Fq {}

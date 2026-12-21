@@ -1,0 +1,191 @@
+// Copyright 2026 The substrate-bn-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `AffineG1`, a point with two coordinates, and `G1`, any point
+
+use crate::curve;
+use crate::fields::{Fq, Fr};
+use core::convert::From;
+use core::ops::{Add, Mul, Neg, Sub};
+use std::marker::Model;
+use weierstrass::{Affine, Jacobian};
+use word::U256;
+
+ghost { from Rattle.weierstrass.specs use IsTriple, Point, add, affine, infinity, is_infinity, multiple, negative, point };
+
+#[derive(Clone, Copy)]
+pub enum GroupError {
+    NotOnCurve,
+}
+
+/// A point other than infinity. A contract sees the point.
+#[derive(Clone, Copy)]
+pub struct AffineG1 {
+    x: Fq,
+    y: Fq,
+}
+
+impl Model for AffineG1 {
+    ghost Value = { Point };
+    ghost AffineG1 = { λ x y. affine x y };
+}
+
+/// Any point. Inside it is x / z^2 and y / z^3, so that adding needs no division. A contract sees the point.
+#[derive(Clone, Copy)]
+pub struct G1 {
+    t: Jacobian,
+    ghost inside: { IsTriple specs.curve t },
+}
+
+impl Model for G1 {
+    ghost Value = { Point };
+    ghost G1 = { λ t. point specs.curve t };
+}
+
+impl AffineG1 {
+    /// The point with these coordinates, if it is on the curve
+    pub fn new(x: Fq, y: Fq) -> Result<AffineG1, GroupError>
+        ensures ok { (it : _) → result ≡ Ok it → (specs.on_curve x y ≡ true) × (it ≡ affine x y) }
+        ensures err { (error : _) → result ≡ Err error → specs.on_curve x y ≡ false }
+    {
+        let curve = curve();
+        let f = curve.field();
+        if curve.contains(Affine::new(f.element(x.into_u256()), f.element(y.into_u256()))) {
+            Ok(AffineG1 { x, y })
+        } else {
+            Err(GroupError::NotOnCurve)
+        }
+    }
+
+    pub fn x(&self) -> Fq
+        ensures { result ≡ specs.x_of self.now }
+    {
+        self.x
+    }
+
+    pub fn y(&self) -> Fq
+        ensures { result ≡ specs.y_of self.now }
+    {
+        self.y
+    }
+
+    /// The coordinates of a point, unless it is infinity
+    pub fn from_jacobian(g1: G1) -> Option<AffineG1>
+        ensures some { (it : _) → result ≡ Some it → (it ≡ g1) × (is_infinity g1 ≡ false) }
+        ensures none { result ≡ None → g1 ≡ infinity }
+    {
+        let curve = curve();
+        match curve.to_affine(g1.t) {
+            Some(q) => {
+                let f = curve.field();
+                f.bounded();
+                Some(AffineG1 { x: Fq::reduced(f.number(q.x())), y: Fq::reduced(f.number(q.y())) })
+            }
+            None => None,
+        }
+    }
+}
+
+impl From<AffineG1> for G1 {
+    ghost from_gives = { λ it result. result ≡ it };
+
+    fn from(it: AffineG1) -> G1 {
+        let curve = curve();
+        let f = curve.field();
+        G1 { t: curve.jacobian(Affine::new(f.element(it.x.into_u256()), f.element(it.y.into_u256()))) }
+    }
+}
+
+impl G1 {
+    /// The point at infinity
+    pub fn zero() -> G1
+        ensures { result ≡ infinity }
+    {
+        G1 { t: curve().infinity() }
+    }
+
+    /// The point (1, 2), which every other is a multiple of
+    pub fn one() -> G1
+        ensures { result ≡ specs.G }
+    {
+        let curve = curve();
+        let f = curve.field();
+        G1 { t: curve.jacobian(Affine::new(f.element(U256::from_u64(1)), f.element(U256::from_u64(2)))) }
+    }
+
+    /// Whether it is infinity
+    pub fn is_zero(&self) -> bool
+        ensures { result ≡ is_infinity self.now }
+    {
+        curve().is_infinity(self.t)
+    }
+}
+
+impl Add for G1 {
+    type Output = G1;
+
+    ghost gives = { λ a b result. result ≡ add specs.curve a b };
+
+    fn add(self, other: G1) -> G1 {
+        G1 { t: curve().add(self.t, other.t) }
+    }
+}
+
+impl Neg for G1 {
+    type Output = G1;
+
+    ghost gives = { λ a result. result ≡ negative specs.curve a };
+
+    fn neg(self) -> G1 {
+        G1 { t: curve().neg(self.t) }
+    }
+}
+
+impl Sub for G1 {
+    type Output = G1;
+
+    ghost gives = { λ a b result. result ≡ add specs.curve a (negative specs.curve b) };
+
+    fn sub(self, other: G1) -> G1 {
+        let curve = curve();
+        G1 { t: curve.add(self.t, curve.neg(other.t)) }
+    }
+}
+
+impl Mul<Fr> for G1 {
+    type Output = G1;
+
+    ghost gives = { λ a k result. result ≡ multiple specs.curve 256 k a };
+
+    fn mul(self, other: Fr) -> G1 {
+        let curve = curve();
+        match curve.to_affine(self.t) {
+            Some(q) => G1 { t: curve.mul(other.into_u256(), q) },
+            None => self,
+        }
+    }
+}
+
+impl PartialEq for AffineG1 {
+    ghost eq = { specs.same_point };
+
+    fn eq(&self, other: &AffineG1) -> bool {
+        self.x == other.x && self.y == other.y
+    }
+}
+
+impl Eq for AffineG1 {}
+
+impl PartialEq for G1 {
+    ghost eq = { specs.same_point };
+
+    fn eq(&self, other: &G1) -> bool {
+        match (AffineG1::from_jacobian(*self), AffineG1::from_jacobian(*other)) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for G1 {}

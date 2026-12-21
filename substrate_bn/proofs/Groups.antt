@@ -1,0 +1,49 @@
+-- Copyright 2026 The substrate-bn-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- From the coordinates that code holds to points
+from RattleGenerated.Prelude use ThisTarget
+mod Groups ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌
+use Rattle.substrate_bn.crate.needs as needs
+from Rattle.field.specs use IsModulus, value
+from Rattle.field.specs.Lemmas.Montgomery use value-below
+from Rattle.substrate_bn.specs use curve, p
+from Rattle.weierstrass.specs use Curve, Point, affine, is_infinity, point
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, false, true
+from std.Option use Option, none, none-ne-some, some, some-injective
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A coordinate a as the code reads it: f is p, and n the number that a stands for.
+coordinate : (f a n k q : ℕ) → IsModulus f → f ≡ p → q ≡ f → n ≡ value f a → k ≡ n % p → k ≡ value q a
+coordinate f a n k q odd is same of_n of_k =
+    of_k ∙ mod-eq_of_lt (subst (λ it. n < it) is (subst (λ it. it < f) (sym of_n) (value-below f a odd))) ∙ of_n
+    ∙ ap (λ it. value it a) (sym same)
+
+pub groups-impl-AffineG1-from_jacobian-returns-clause-some {𝓁} :
+    needs.groups-impl-AffineG1-from_jacobian-returns-clause-some-goal {𝓁}
+groups-impl-AffineG1-from_jacobian-returns-clause-some known it is =
+    let C = known.curve-curve.result in
+    elim known.match-to_affine.branch [
+      | inl way ↦
+        let q = way.in-Some.field-0 in
+        let f = way.field-f.result.now in
+        let prime : f ≡ p = way.field-f.ensures.value ∙ ap (λ it. it.p) known.curve-curve.ensures.value in
+        let odd : IsModulus f = way.bounded.ensures.value.0 in
+        let first : way.reduced.result ≡ value C.p q.x =
+          coordinate f q.x _ _ C.p odd prime (sym way.field-f.ensures.value)
+            (way.number.ensures.value ∙ ap (value f) way.x.ensures.value) way.reduced.ensures.value in
+        let second : way.reduced-in-Some.result ≡ value C.p q.y =
+          coordinate f q.y _ _ C.p odd prime (sym way.field-f.ensures.value)
+            (way.number-in-Some.ensures.value ∙ ap (value f) way.y.ensures.value)
+            way.reduced-in-Some.ensures.value in
+        let stands : point curve known.fields_of-g1.t ≡ affine (value C.p q.x) (value C.p q.y) =
+          ap (λ it. point it known.fields_of-g1.t) (sym known.curve-curve.ensures.value)
+          ∙ (known.to_affine.ensures.some q way.in-Some.is).0 in
+        let whole : known.args.g1 ≡ affine (value C.p q.x) (value C.p q.y) = known.fields_of-g1.is ∙ stands in
+        (sym (some-injective _ _ (sym way.value-is ∙ is)) ∙ ap₂ affine first second ∙ sym whole, ap is_infinity whole)
+      | inr way ↦ absurd (none-ne-some it (sym way.value-is ∙ is))
+    ]
